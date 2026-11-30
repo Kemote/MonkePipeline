@@ -1,73 +1,57 @@
-import os
-
-from pxr import Usd, UsdGeom, UsdShade, Sdf
+from pxr import Sdf, Usd, UsdGeom, UsdShade
 from exporter.layers_exporters.common import (
-    asset_root_path,
     base_material_name,
-    looks_scope_path,
     material_prim_name,
-    mesh_prim_path,
     sanitize_name,
-    set_stage_metrics,
+    used_materials,
 )
 from exporter.monke_logging import get_logger
 
 
 logger = get_logger(__name__)
+LOOKS_SCOPE_NAME = "Looks"
 
 
-class MaterialBindingLayerExporter:
+class PrototypeMaterialBinder:
     """
-    create a separate layer next to the geometry file for binding data
+    binds the meshes of a prototype to the asset's materials.
+    A binding inside a referenced prototype can only target prims inside it, USD drops targets outside
+    the referenced prim. So every prototype gets a Looks scope with a stub per material, and the stub
+    inherits the asset's material (library_path/<material>). The inherit is resolved in the asset's
+    layer stack, so the stubs follow the newest look layer even though the prototype layer was written
+    with the geometry.
+    Material variants (<base>_VAR_<variant>) become variant sets on the prototype root, the assembly
+    forwards the asset's selection to them.
     """
+    def __init__(self, asset_item, library_path):
+        self.asset_item = asset_item
+        self.library_path = Sdf.Path(library_path)
+        # material prim name -> stub path in the prototype being bound
+        self._stubs = {}
 
-    def __init__(self, meter_per_unit, up_axis=UsdGeom.Tokens.z):
-        self.meter_per_unit = meter_per_unit
-        self.up_axis = up_axis
-
-    def write_for_layer(self, geo_layer_path, asset_item, outliner_paths, has_skeleton=False):
-        base_path, extension = os.path.splitext(geo_layer_path)
-        binding_layer_path = f"{base_path}_binding{extension}"
-
-        stage = Usd.Stage.CreateNew(binding_layer_path)
-        set_stage_metrics(stage, self.meter_per_unit, self.up_axis)
-        self.export(stage, asset_item, outliner_paths, has_skeleton)
-        stage.GetRootLayer().Save()
-        return binding_layer_path
-
-    def export(self, stage, asset_item, outliner_paths, has_skeleton=False):
-        logger.debug("Exporting materials binding...")
-        looks_path = looks_scope_path(asset_item.name, has_skeleton)
+    def bind(self, stage, prototype_path, meshes):
+        """
+        meshes: [(mesh prim path, Blender object)] inside prototype_path.
+        Returns the names of the material variant sets authored on the prototype
+        """
+        self._stubs = {}
+        # base material name -> prim paths (meshes or face subsets) bound through its variant set
         variant_bindings = {}
-
-        for outliner_path in outliner_paths:
-            mesh_obj = asset_item.mesh_objects[outliner_path]
-            materials = self._used_materials(mesh_obj)
+        for mesh_path, mesh_obj in meshes:
+            materials = used_materials(mesh_obj)
             if not materials:
                 continue
-
-            prim_path = mesh_prim_path(asset_item.name, asset_item.path, outliner_path, has_skeleton)
-            over_prim = stage.OverridePrim(prim_path)
-            binding_api = UsdShade.MaterialBindingAPI.Apply(over_prim)
-
+            mesh_prim = stage.GetPrimAtPath(mesh_path)
+            binding_api = UsdShade.MaterialBindingAPI.Apply(mesh_prim)
             if len(materials) == 1:
                 _, material = materials[0]
-                self._add_binding(over_prim, looks_path, material, variant_bindings)
+                self._add_binding(stage, prototype_path, mesh_prim, material, variant_bindings)
             else:
-                self._bind_subsets(binding_api, mesh_obj, materials, looks_path, variant_bindings)
+                self._bind_subsets(stage, prototype_path, binding_api, mesh_obj, materials, variant_bindings)
 
-        self._author_variant_bindings(stage, asset_item, looks_path, variant_bindings, has_skeleton)
+        return self._author_variant_bindings(stage, prototype_path, variant_bindings)
 
-    @staticmethod
-    def _used_materials(mesh_obj):
-        used_indices = sorted({polygon.material_index for polygon in mesh_obj.data.polygons})
-        materials = []
-        for index in used_indices:
-            if index < len(mesh_obj.material_slots) and mesh_obj.material_slots[index].material:
-                materials.append((index, mesh_obj.material_slots[index].material))
-        return materials
-
-    def _bind_subsets(self, binding_api, mesh_obj, materials, looks_path, variant_bindings):
+    def _bind_subsets(self, stage, prototype_path, binding_api, mesh_obj, materials, variant_bindings):
         for material_index, material in materials:
             face_indices = [
                 i for i, polygon in enumerate(mesh_obj.data.polygons)
@@ -81,38 +65,51 @@ class MaterialBindingLayerExporter:
                 sanitize_name(base_material_name(material.name)), face_indices, elementType="face"
             )
             UsdShade.MaterialBindingAPI.Apply(subset.GetPrim())
-            self._add_binding(subset.GetPrim(), looks_path, material, variant_bindings)
+            self._add_binding(stage, prototype_path, subset.GetPrim(), material, variant_bindings)
 
         binding_api.SetMaterialBindSubsetsFamilyType(UsdGeom.Tokens.partition)
 
-    def _add_binding(self, prim, looks_path, material, variant_bindings):
+    def _add_binding(self, stage, prototype_path, prim, material, variant_bindings):
         base_name = base_material_name(material.name)
         if base_name != material.name:
             variant_bindings.setdefault(base_name, []).append(prim.GetPath())
         else:
-            self._bind(prim, looks_path, material)
+            self._bind(stage, prototype_path, prim, material)
 
-    def _author_variant_bindings(self, stage, asset_item, looks_path, variant_bindings, has_skeleton=False):
-        if not variant_bindings:
-            return
-
-        root_prim = stage.OverridePrim(asset_root_path(asset_item.name, has_skeleton))
+    def _author_variant_bindings(self, stage, prototype_path, variant_bindings):
+        prototype_prim = stage.GetPrimAtPath(prototype_path)
+        authored = []
         for base_name, prim_paths in variant_bindings.items():
-            variants = asset_item.material_variants.get(base_name)
+            variants = self.asset_item.material_variants.get(base_name)
             if not variants:
                 continue
 
-            variant_set = root_prim.GetVariantSets().AddVariantSet(base_name)
+            variant_set = prototype_prim.GetVariantSets().AddVariantSet(base_name)
             for variant_name, material in variants.items():
                 variant_set.AddVariant(variant_name)
                 variant_set.SetVariantSelection(variant_name)
                 with variant_set.GetVariantEditContext():
                     for prim_path in prim_paths:
-                        self._bind(stage.GetPrimAtPath(prim_path), looks_path, material)
+                        self._bind(stage, prototype_path, stage.GetPrimAtPath(prim_path), material)
 
             variant_set.SetVariantSelection(next(iter(variants)))
+            authored.append(base_name)
+        return authored
 
-    @staticmethod
-    def _bind(prim, looks_path, material):
-        material_path = f"{looks_path}/{material_prim_name(material.name)}"
-        prim.CreateRelationship("material:binding", custom=False).SetTargets([Sdf.Path(material_path)])
+    def _bind(self, stage, prototype_path, prim, material):
+        stub_path = self._stub(stage, prototype_path, material)
+        prim.CreateRelationship("material:binding", custom=False).SetTargets([stub_path])
+
+    def _stub(self, stage, prototype_path, material):
+        """the prototype's stand-in for the asset's material, defined once per prototype"""
+        name = material_prim_name(material.name)
+        stub_path = prototype_path.AppendChild(LOOKS_SCOPE_NAME).AppendChild(name)
+        if name not in self._stubs:
+            # stubs are defined outside any variant: a stub authored inside a variant edit context would
+            # only exist while that variant is selected
+            with Usd.EditContext(stage, Usd.EditTarget(stage.GetRootLayer())):
+                UsdGeom.Scope.Define(stage, stub_path.GetParentPath())
+                stub = UsdShade.Material.Define(stage, stub_path)
+                stub.GetPrim().GetInherits().AddInherit(self.library_path.AppendChild(name))
+            self._stubs[name] = stub_path
+        return stub_path

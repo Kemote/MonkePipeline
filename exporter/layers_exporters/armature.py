@@ -66,7 +66,11 @@ class SkeletonBindingPlan:
             for ancestor in bone_ancestors(armature_obj.data.bones[bone_name]):
                 expanded.add(ancestor.name)
 
-        return [bone.name for bone in armature_obj.data.bones if bone.name in expanded]
+        # the same order as the Skeleton's joints array (ArmatureLayerExporter sorts by depth): the meshes'
+        # jointIndices index into it. Blender lists bones depth first, which differs once the skeleton branches
+        bones = [bone for bone in armature_obj.data.bones if bone.name in expanded]
+        bones.sort(key=lambda bone: len(bone_ancestors(bone)))
+        return [bone.name for bone in bones]
 
     def _used_bones(self, armature_obj, outliner_path):
         mesh_obj = self.asset_item.mesh_objects.get(outliner_path)

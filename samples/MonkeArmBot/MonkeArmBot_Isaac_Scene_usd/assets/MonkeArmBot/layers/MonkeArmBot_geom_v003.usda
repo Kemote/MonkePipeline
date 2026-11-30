@@ -1,0 +1,325 @@
+#usda 1.0
+(
+    defaultPrim = "MonkeArmBot"
+    framesPerSecond = 30
+    metersPerUnit = 1
+    subLayers = [
+        @./MonkeArmBot_proxy_v002.usda@,
+        @./MonkeArmBot_collision_v002.usda@
+    ]
+    timeCodesPerSecond = 30
+    upAxis = "Z"
+)
+
+def Xform "MonkeArmBot"
+{
+    def Scope "Geom"
+    {
+        def Xform "base_link"
+        {
+            def Xform "visuals"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/base_link_visuals>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/base_link/visuals/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/base_link_visuals>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/base_link_collisions>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "link_1"
+        {
+            def Xform "visuals_001"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/link_1_visuals_001>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/link_1/visuals_001/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/link_1_visuals_001>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_001"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/link_1_collisions_001>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "link_2"
+        {
+            def Xform "visuals_002"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/link_2_visuals_002>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/link_2/visuals_002/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/link_2_visuals_002>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_002"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/link_2_collisions_002>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "link_3"
+        {
+            def Xform "visuals_003"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/link_3_visuals_003>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/link_3/visuals_003/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/link_3_visuals_003>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_003"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/link_3_collisions_003>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "link_4"
+        {
+            def Xform "visuals_004"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/link_4_visuals_004>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/link_4/visuals_004/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/link_4_visuals_004>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_004"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/link_4_collisions_004>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "tool_0"
+        {
+            def Xform "visuals_005"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/tool_0_visuals_005>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/tool_0/visuals_005/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/tool_0_visuals_005>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_005"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/tool_0_collisions_005>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "tool_0_rotator"
+        {
+            def Xform "visuals_006"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/tool_0_rotator_visuals_006>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/tool_0_rotator/visuals_006/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/tool_0_rotator_visuals_006>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_006"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/tool_0_rotator_collisions_006>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "tool_0_grip_l"
+        {
+            def Xform "visuals_007"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/tool_0_grip_l_visuals_007>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/tool_0_grip_l/visuals_007/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/tool_0_grip_l_visuals_007>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_007"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/tool_0_grip_l_collisions_007>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+
+        def Xform "tool_0_grip_r"
+        {
+            def Xform "visuals_008"
+            {
+                def Xform "RenderGeo" (
+                    instanceable = true
+                    prepend payload = @./MonkeArmBot_render_v002.usda@</Prototypes/Render/tool_0_grip_r_visuals_008>
+                )
+                {
+                    rel proxyPrim = </MonkeArmBot/Geom/tool_0_grip_r/visuals_008/ProxyGeo>
+                    uniform token purpose = "render"
+                }
+
+                def Xform "ProxyGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Proxy/tool_0_grip_r_visuals_008>
+                )
+                {
+                    uniform token purpose = "proxy"
+                }
+            }
+
+            def Xform "collisions_008"
+            {
+                def Xform "CollisionGeo" (
+                    instanceable = true
+                    prepend references = </Prototypes/Collision/tool_0_grip_r_collisions_008>
+                )
+                {
+                    uniform token purpose = "guide"
+                }
+            }
+        }
+    }
+}
+

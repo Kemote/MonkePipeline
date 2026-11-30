@@ -1,0 +1,36 @@
+#usda 1.0
+(
+    defaultPrim = "Room"
+    framesPerSecond = 30
+    metersPerUnit = 1
+    subLayers = [
+        @./Room_collision_v001.usda@
+    ]
+    timeCodesPerSecond = 30
+    upAxis = "Z"
+)
+
+def Xform "Room"
+{
+    def Scope "Geom"
+    {
+        def Xform "floor"
+        {
+            def Xform "RenderGeo" (
+                instanceable = true
+                prepend payload = @./Room_render_v001.usda@</Prototypes/Render/floor>
+            )
+            {
+            }
+
+            def Xform "CollisionGeo" (
+                instanceable = true
+                prepend references = </Prototypes/Collision/floor>
+            )
+            {
+                uniform token purpose = "guide"
+            }
+        }
+    }
+}
+

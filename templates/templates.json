@@ -18,12 +18,6 @@
     },
     "ext": {
       "type": "str"
-    },
-    "variant": {
-      "type": "str"
-    },
-    "variant_path": {
-      "type": "str"
     }
   },
   "templates": {
@@ -39,16 +33,12 @@
       "template": "/<name>/<name>.<ext>",
       "root": "assets"
     },
+    "asset_payload_file": {
+      "template": "/<name>/layers/<name>_payload.<ext>",
+      "root": "assets"
+    },
     "asset_sublayer_file": {
       "template": "/<name>/layers/<name>_<step>_<version>.<ext>",
-      "root": "assets"
-    },
-    "asset_mesh_variants_output": {
-      "template": "/<name>/layers/mesh_variants",
-      "root": "assets"
-    },
-    "asset_mesh_variant_layer": {
-      "template": "/<name>/layers/mesh_variants/<variant_path>/<variant>_<version>.<ext>",
       "root": "assets"
     },
     "asset_textures_output": {

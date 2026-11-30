@@ -176,7 +176,7 @@ class MonkeUsdExportDialog(QDialog):
         self.extension_combo.addItems(["usda", "usd", "usdc", "usdz"])
         form.addRow("Extension", self.extension_combo)
 
-        # how the main file references its sublayers
+        # how an asset's payload layer references its step layers
         self.sublayer_resolver_combo = QComboBox()
         self.sublayer_resolver_combo.addItems(SUBLAYER_RESOLVERS)
         self.sublayer_resolver_combo.setCurrentText(

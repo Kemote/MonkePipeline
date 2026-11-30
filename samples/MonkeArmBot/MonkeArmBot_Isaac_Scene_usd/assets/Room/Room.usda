@@ -6,18 +6,18 @@
     defaultPrim = "Room"
     framesPerSecond = 30
     metersPerUnit = 1
-    subLayers = [
-        @./layers/Room_geom_v001.usda@,
-        @./layers/Room_look_v001.usda@,
-        @./layers/Room_physics_v001.usda@
-    ]
     timeCodesPerSecond = 30
     upAxis = "Z"
 )
 
-over "Room" (
+def Xform "Room" (
+    assetInfo = {
+        string name = "Room"
+    }
     kind = "component"
+    prepend payload = @./layers/Room_payload.usda@
 )
 {
+    float3[] extentsHint = [(-2, -2, -0.014055928), (2, 2, 0), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (-2, -2, -0.014055928), (2, 2, 0)]
 }
 

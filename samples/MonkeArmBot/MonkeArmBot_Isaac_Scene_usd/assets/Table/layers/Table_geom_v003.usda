@@ -1,0 +1,54 @@
+#usda 1.0
+(
+    defaultPrim = "Table"
+    framesPerSecond = 30
+    metersPerUnit = 1
+    subLayers = [
+        @./Table_collision_v002.usda@
+    ]
+    timeCodesPerSecond = 30
+    upAxis = "Z"
+)
+
+def Xform "Table"
+{
+    def Scope "Geom"
+    {
+        def Xform "wood_table"
+        {
+            def Xform "RenderGeo" (
+                instanceable = true
+                prepend payload = @./Table_render_v002.usda@</Prototypes/Render/wood_table>
+            )
+            {
+            }
+
+            def Xform "CollisionGeo" (
+                instanceable = true
+                prepend references = </Prototypes/Collision/wood_table>
+            )
+            {
+                uniform token purpose = "guide"
+            }
+        }
+
+        def Xform "steel_frame"
+        {
+            def Xform "RenderGeo" (
+                instanceable = true
+                prepend payload = @./Table_render_v002.usda@</Prototypes/Render/steel_frame>
+            )
+            {
+            }
+
+            def Xform "CollisionGeo" (
+                instanceable = true
+                prepend references = </Prototypes/Collision/steel_frame>
+            )
+            {
+                uniform token purpose = "guide"
+            }
+        }
+    }
+}
+

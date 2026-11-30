@@ -7,7 +7,7 @@
     framesPerSecond = 30
     metersPerUnit = 1
     subLayers = [
-        @./layers/MonkeArmBot_Isaac_Scene_usd_lights_v001.usda@
+        @./layers/MonkeArmBot_Isaac_Scene_usd_lights_v002.usda@
     ]
     timeCodesPerSecond = 30
     upAxis = "Z"

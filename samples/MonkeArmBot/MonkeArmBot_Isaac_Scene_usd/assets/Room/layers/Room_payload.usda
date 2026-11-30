@@ -1,0 +1,17 @@
+#usda 1.0
+(
+    customLayerData = {
+        string userName = "Name Surname"
+    }
+    defaultPrim = "Room"
+    framesPerSecond = 30
+    metersPerUnit = 1
+    subLayers = [
+        @./Room_geom_v002.usda@,
+        @./Room_look_v002.usda@,
+        @./Room_physics_v002.usda@
+    ]
+    timeCodesPerSecond = 30
+    upAxis = "Z"
+)
+

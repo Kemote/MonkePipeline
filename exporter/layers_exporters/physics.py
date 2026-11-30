@@ -7,17 +7,19 @@ from collections import deque, namedtuple
 from mathutils import Matrix
 from pxr import Usd, UsdGeom, UsdPhysics, Gf, Sdf
 from exporter.layers_exporters.common import (
-    geom_scope_path,
+    define_prototype_classes,
     joints_scope_path,
     sanitize_name,
     set_stage_metrics,
     unique_child_path,
 )
+from exporter.layers_exporters.geometry_plan import COLLISION
+from exporter.layers_exporters.physics_materials import PhysicsMaterialExporter
+from exporter.layers_exporters.prototypes import ROLE_SCOPES
 from exporter.monke_logging import get_logger
 
 
 logger = get_logger(__name__)
-COLLISIONS_COLLECTION_PREFIX = "collisions"
 MOTORS_JSON_FILENAME = "isaac_sim.json"
 # custom property on a slider constraint Empty driven by a rotary motor through a mechanism (crank,
 # cam, rack and pinion): metres the slider moves per radian of the motor, averaged over the stroke
@@ -35,10 +37,6 @@ COLLISION_APPROXIMATIONS = {
 # prim_path: the prim holding RigidBodyAPI, matrix_world: that prim's world matrix in Blender space,
 # passive: Blender PASSIVE rigid body, animated: Blender's "Animated" option, mass: Blender mass
 RigidBody = namedtuple("RigidBody", ["prim_path", "matrix_world", "passive", "animated", "mass"])
-
-
-def is_collisions_collection_name(name):
-    return name.lower().startswith(COLLISIONS_COLLECTION_PREFIX)
 
 
 def joint_local_frame(frame_matrix, body, mesh_scale):
@@ -365,9 +363,11 @@ class ArticulationPlan:
 
 class PhysicsLayerExporter:
     """
-    authors UsdPhysics data as overs on the prims the mesh exporter writes. export() runs for each
-    mesh while the geom layer is written; save() then adds the constraint joints, which need every
-    rigid body of the asset, and writes the layer.
+    authors UsdPhysics data as overs on the prims the geometry exporter writes: rigid bodies on the
+    assembly's collection prims, collision APIs and physics materials on the meshes of the collision
+    prototypes. The prototypes are in the same layer stack, so their opinions reach every instance.
+    add_collider() runs for each collision mesh of a rigid body; save() then adds the constraint
+    joints, which need every rigid body of the asset, and writes the layer.
     """
     def __init__(self, asset_name, output_path, meter_per_unit, mesh_scale=1.0, up_axis=UsdGeom.Tokens.z):
         self.asset_name = asset_name
@@ -379,9 +379,9 @@ class PhysicsLayerExporter:
         set_stage_metrics(self.stage, meter_per_unit, up_axis)
         self.joints_path = UsdGeom.Scope.Define(self.stage, joints_scope_path(asset_name)).GetPath()
         self.motors_data = self._get_motors_data()
-        # Blender object name -> RigidBody, filled by export()
+        # Blender object name -> RigidBody, filled by add_collider()
         self.bodies = {}
-        # (collider mesh path, Blender object, body path), filled by export()
+        # (collider mesh path, Blender object, body path), filled by add_collider()
         self.colliders = []
 
     def save(self):
@@ -396,21 +396,22 @@ class PhysicsLayerExporter:
         self.stage.GetRootLayer().Export(self.output_path)
         return self.output_path
 
-    def export(self, blender_obj, prim_path):
-        """records a rigid body mesh. What it becomes depends on every constraint, so save() authors it"""
+    def add_collider(self, blender_obj, collider_path, body_path):
+        """
+        records a rigid body's collision mesh. collider_path: the mesh in its collision prototype,
+        body_path: the assembly prim that moves with it. What the body becomes depends on every
+        constraint, so save() authors it
+        """
         blender_rb = blender_obj.rigid_body
         if not blender_rb:
             return
 
-        mesh_path = Sdf.Path(prim_path)
-        body_path = self._rigid_body_path(mesh_path)
-        # the mesh exporter writes the mesh's world matrix on the mesh prim. Link prims carry no
-        # transform, so a body on a link has the world frame
-        body_matrix = blender_obj.matrix_world.copy() if body_path == mesh_path else Matrix.Identity(4)
+        # meshes keep their world matrix and the assembly prims above them carry no transform,
+        # so every body has the asset's frame
         self.bodies[blender_obj.name_full] = RigidBody(
-            body_path, body_matrix, blender_rb.type == "PASSIVE", blender_rb.kinematic, blender_rb.mass
+            Sdf.Path(body_path), Matrix.Identity(4), blender_rb.type == "PASSIVE", blender_rb.kinematic, blender_rb.mass
         )
-        self.colliders.append((mesh_path, blender_obj, body_path))
+        self.colliders.append((Sdf.Path(collider_path), blender_obj, Sdf.Path(body_path)))
 
     def _author_bodies(self, plan):
         """
@@ -427,16 +428,11 @@ class PhysicsLayerExporter:
         for body in self.bodies.values():
             masses[body.prim_path] = masses.get(body.prim_path, 0.0) + body.mass
 
-        collider_paths = {mesh_path for mesh_path, _, _ in self.colliders}
         for body_path, mass in masses.items():
             if body_path in static_paths:
                 continue
-            # overs only: this layer adds APIs to prims the geom layer defines. A def with a type here
-            # would replace the Mesh type whenever this layer is the stronger one
+            # overs only: this layer adds APIs to the Xforms the assembly defines
             body_prim = self.stage.OverridePrim(body_path)
-            if body_path not in collider_paths:
-                # the geom layer leaves collection prims typeless and a rigid body has to be Xformable
-                body_prim.SetTypeName("Xform")
             rb_api = UsdPhysics.RigidBodyAPI.Apply(body_prim)
             rb_api.CreateRigidBodyEnabledAttr(True)
             if body_path in kinematic_paths:
@@ -445,12 +441,19 @@ class PhysicsLayerExporter:
         return static_paths, kinematic_paths
 
     def _author_colliders(self, static_paths, kinematic_paths):
+        """
+        the APIs go on the mesh inside the collision prototype: PhysX only reads CollisionAPI on a mesh,
+        not on the instance prim above it, and opinions on a prim inside an instance are ignored
+        """
+        define_prototype_classes(self.stage, ROLE_SCOPES[COLLISION])
+        physics_materials = PhysicsMaterialExporter(self.stage, self.asset_name)
         for mesh_path, blender_obj, body_path in self.colliders:
             collision_prim = self.stage.OverridePrim(mesh_path)
             UsdPhysics.CollisionAPI.Apply(collision_prim)
             simulated = body_path not in static_paths and body_path not in kinematic_paths
             approximation = self._collision_approximation(blender_obj, simulated)
             UsdPhysics.MeshCollisionAPI.Apply(collision_prim).CreateApproximationAttr(approximation)
+            physics_materials.bind(mesh_path, blender_obj)
 
     @staticmethod
     def _collision_approximation(blender_obj, simulated):
@@ -480,26 +483,6 @@ class PhysicsLayerExporter:
         extents = [max(corner[axis] for corner in blender_obj.bound_box) - min(corner[axis] for corner in blender_obj.bound_box)
                    for axis in range(3)]
         return min(extents) <= 1e-6 * max(max(extents), 1e-12)
-
-    def _rigid_body_path(self, mesh_path):
-        """
-        a mesh named "collisions*", or inside a "collisions*" collection, is the collider of the
-        link that holds it, e.g. base_link/collisions/base_link_collisions. The rigid body goes on
-        that link, so the link's visuals move with it in the simulation.
-        Any other rigid body mesh is its own body.
-        """
-        if not (is_collisions_collection_name(mesh_path.name) or is_collisions_collection_name(mesh_path.GetParentPath().name)):
-            return mesh_path
-
-        body_path = mesh_path.GetParentPath()
-        while is_collisions_collection_name(body_path.name):
-            body_path = body_path.GetParentPath()
-
-        geom_scopes = [Sdf.Path(geom_scope_path(self.asset_name, has_skeleton)) for has_skeleton in (False, True)]
-        if not any(body_path.HasPrefix(scope) and body_path != scope for scope in geom_scopes):
-            logger.warning(f"Collision mesh {mesh_path} has no link prim above it, its rigid body goes on the mesh")
-            return mesh_path
-        return body_path
 
     def _add_constraints(self, constraints, plan):
         for constraint_obj, body0, body1 in constraints:

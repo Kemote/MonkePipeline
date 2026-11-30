@@ -47,6 +47,7 @@ class CollectedAssetItem(CollectedItem):
     materials: {name: material} standard materials
     material_variants: {base_name: {variant_name: material}} single-level variants
     proxy_paths: {render_outliner_path: proxy_outliner_path} visuals proxies made by ProxyGenerator
+    properties: {name: value} custom properties of the asset collection (numbers, text, booleans)
     """
     def __init__(self, name, outliner_path):
         super().__init__(name, outliner_path)
@@ -55,6 +56,7 @@ class CollectedAssetItem(CollectedItem):
         self.materials = {}
         self.material_variants = {}
         self.proxy_paths = {}
+        self.properties = {}
         self.type = "ASSET_ITEM"
 
     def add_material(self, material):
@@ -160,6 +162,11 @@ class AssetsCollector(Collector):
         """
         armatures sit outside the mesh variant tree and are collected separately here
         """
+        asset_item.properties = {
+            name: asset_group[name] for name in asset_group.keys()
+            if isinstance(asset_group[name], (bool, int, float, str)) and not name.startswith("_")
+        }
+
         armature_collection = next(
             (child for child in asset_group.children if child.name.lower() == ARMATURE_COLLECTION_NAME),
             None,

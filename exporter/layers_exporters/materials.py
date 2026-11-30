@@ -3,7 +3,16 @@ import shutil
 import bpy
 
 from pxr import UsdGeom, UsdShade, Sdf, Gf, Usd
-from exporter.layers_exporters.common import looks_scope_path, material_prim_name, sanitize_name, set_stage_metrics
+from exporter.layers_exporters.common import (
+    find_principled_bsdf,
+    first_socket,
+    looks_scope_path,
+    material_prim_name,
+    proxy_looks_scope_path,
+    sanitize_name,
+    set_stage_metrics,
+)
+from exporter.layers_exporters.proxy_materials import ProxyMaterialWriter
 from exporter.monke_logging import get_logger
 
 
@@ -33,7 +42,8 @@ WRAP_MODES = {
 
 class MaterialsLayerExporter:
     """
-    collect asset materials under a Look prim using UsdPreviewSurface shaders.
+    the look layer: the asset's materials as UsdPreviewSurface shaders under Looks, and a plain
+    version of each under ProxyLooks for the proxy meshes. The render and proxy prototypes inherit them.
     Currently supports basic Principled BSDF inputs (textures and scalar values).
     Advanced material networks are not yet supported.
     """
@@ -42,6 +52,9 @@ class MaterialsLayerExporter:
         self.textures_dir = textures_dir
         self.meter_per_unit = meter_per_unit
         self.up_axis = up_axis
+        self.proxy_writer = ProxyMaterialWriter()
+        # image names already warned about, so a missing file is reported once per export
+        self._missing_images = set()
 
     def export(self, output_path, asset_item):
         if not asset_item.has_materials:
@@ -49,15 +62,21 @@ class MaterialsLayerExporter:
         logger.debug("Exporting materials...")
         stage = Usd.Stage.CreateNew(output_path)
         set_stage_metrics(stage, self.meter_per_unit, self.up_axis)
-        looks_path = looks_scope_path(asset_item.name, bool(asset_item.armature_objects))
+        has_skeleton = bool(asset_item.armature_objects)
+        looks_path = Sdf.Path(looks_scope_path(asset_item.name, has_skeleton))
+        proxy_looks_path = Sdf.Path(proxy_looks_scope_path(asset_item.name, has_skeleton))
         UsdGeom.Scope.Define(stage, looks_path)
+        # written for every material, not only the ones proxies use: the look layer can be exported
+        # without the geometry, and then it doesn't know which meshes have proxies
+        UsdGeom.Scope.Define(stage, proxy_looks_path)
 
-        for material in asset_item.materials.values():
-            self._write_material(stage, f"{looks_path}/{material_prim_name(material.name)}", material)
-
+        materials = list(asset_item.materials.values())
         for variants in asset_item.material_variants.values():
-            for material in variants.values():
-                self._write_material(stage, f"{looks_path}/{material_prim_name(material.name)}", material)
+            materials.extend(variants.values())
+        for material in materials:
+            prim_name = material_prim_name(material.name)
+            self._write_material(stage, str(looks_path.AppendChild(prim_name)), material)
+            self.proxy_writer.write(stage, proxy_looks_path.AppendChild(prim_name), material)
         return stage
     
     def _write_material(self, stage, material_path, material):
@@ -65,18 +84,18 @@ class MaterialsLayerExporter:
         shader = UsdShade.Shader.Define(stage, f"{material_path}/PreviewSurface")
         shader.CreateIdAttr("UsdPreviewSurface")
 
-        bsdf = self._find_principled_bsdf(material)
+        bsdf = find_principled_bsdf(material)
         if bsdf is None:
             # no principled BSDF to read from, fall back to a flat magenta
             shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(1.0, 0.0, 0.7))
         else:
             for usd_input, names in COLOR_INPUTS.items():
-                socket = self._first_socket(bsdf, names)
+                socket = first_socket(bsdf, names)
                 if socket:
                     self._write_color_input(stage, material_path, shader, socket, usd_input)
 
             for usd_input, names in SCALAR_INPUTS.items():
-                socket = self._first_socket(bsdf, names)
+                socket = first_socket(bsdf, names)
                 if socket:
                     self._write_scalar_input(stage, material_path, shader, socket, usd_input)
 
@@ -103,7 +122,7 @@ class MaterialsLayerExporter:
         shader.CreateInput(usd_input, Sdf.ValueTypeNames.Float).Set(float(socket.default_value))
 
     def _write_emission(self, stage, material_path, shader, bsdf):
-        color_socket = self._first_socket(bsdf, EMISSION_COLOR_NAMES)
+        color_socket = first_socket(bsdf, EMISSION_COLOR_NAMES)
         if color_socket is None:
             return
 
@@ -112,7 +131,7 @@ class MaterialsLayerExporter:
             self._connect_texture(stage, material_path, shader, "emissiveColor", tex_node, Sdf.ValueTypeNames.Color3f, "rgb")
             return
 
-        strength_socket = self._first_socket(bsdf, EMISSION_STRENGTH_NAMES)
+        strength_socket = first_socket(bsdf, EMISSION_STRENGTH_NAMES)
         strength = float(strength_socket.default_value) if strength_socket else 1.0
         color = color_socket.default_value
         shader.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).Set(
@@ -128,8 +147,8 @@ class MaterialsLayerExporter:
         if node.type == "NORMAL_MAP":
             color_input = node.inputs.get("Color")
             tex_node = self._resolve_texture(color_input) if color_input else None
-        elif node.type == "TEX_IMAGE" and node.image and node.image.filepath:
-            tex_node = node
+        elif node.type == "TEX_IMAGE":
+            tex_node = self._texture_node(node)
         else:
             tex_node = None
 
@@ -140,31 +159,29 @@ class MaterialsLayerExporter:
             stage, material_path, shader, "normal", tex_node, Sdf.ValueTypeNames.Normal3f, "rgb", scale_bias=True
         )
 
-    @staticmethod
-    def _find_principled_bsdf(material):
-        if not material.use_nodes or not material.node_tree:
-            return None
-        for node in material.node_tree.nodes:
-            if node.type == "BSDF_PRINCIPLED":
-                return node
-        return None
-
-    @staticmethod
-    def _first_socket(bsdf, names):
-        for name in names:
-            socket = bsdf.inputs.get(name)
-            if socket is not None:
-                return socket
-        return None
-
-    @staticmethod
-    def _resolve_texture(socket):
+    def _resolve_texture(self, socket):
         """the Image Texture node feeding `socket`, if any (and its image has a file on disk)"""
         if socket is None or not socket.is_linked:
             return None
         node = socket.links[0].from_node
-        if node.type == "TEX_IMAGE" and node.image and node.image.filepath:
+        if node.type == "TEX_IMAGE":
+            return self._texture_node(node)
+        return None
+
+    def _texture_node(self, node):
+        """`node` if its image file exists; a missing file falls back to the socket's value instead of failing the export"""
+        image = node.image
+        if not image or not image.filepath:
+            return None
+        source_path = bpy.path.abspath(image.filepath)
+        if os.path.isfile(source_path):
             return node
+        if image.name not in self._missing_images:
+            self._missing_images.add(image.name)
+            logger.warning(
+                f"Texture '{image.name}' not found at {source_path}, exporting the socket's value instead. "
+                "Relink it in Blender (File > External Data > Find Missing Files)."
+            )
         return None
 
     def _connect_texture(self, stage, material_path, shader, usd_input, tex_node, value_type, output_channel, scale_bias=False):

@@ -1,8 +1,7 @@
 import bpy
 
 from exporter.collectors import collector_assets
-from exporter.layers_exporters.common import PROXY_POST_FIX, is_lod_set
-from exporter.layers_exporters.physics import is_collisions_collection_name
+from exporter.layers_exporters.common import PROXY_POST_FIX, is_collisions_collection_name, is_lod_set
 from exporter.monke_logging import get_logger
 
 

@@ -3,17 +3,21 @@ import os
 
 from pxr import Usd, UsdGeom, Kind, Gf, Sdf, UsdPhysics
 from exporter.layers_exporters.armature import ArmatureLayerExporter
+from exporter.layers_exporters.asset_interface import AssetInterfaceExporter
 from exporter.layers_exporters.common import (
-    FPS,
     WORLD_ROOT_PATH,
     define_world_groups,
+    relative_asset_path,
     sanitize_name,
+    set_stage_fps,
     set_stage_metrics,
+    set_user_metadata,
     unique_child_path,
 )
+from exporter.layers_exporters.geometry import GEOM_STEP, GeometryExporter
+from exporter.layers_exporters.geometry_plan import ROLES
 from exporter.layers_exporters.lights import LightsLayerExporter
 from exporter.layers_exporters.materials import MaterialsLayerExporter
-from exporter.layers_exporters.mesh import MeshLayerExporter
 from exporter.layers_exporters.physics import PhysicsLayerExporter
 from templates.templates import Templates
 from exporter.monke_logging import get_logger
@@ -26,6 +30,9 @@ SUBLAYER_RESOLVER_DEFAULT = "Default"
 SUBLAYER_RESOLVERS = (SUBLAYER_RESOLVER_MONKE, SUBLAYER_RESOLVER_DEFAULT)
 REFERENCE_PREFIX = "REF"
 INSTANCE_PREFIX = "INST"
+# the steps the payload layer sublayers, strongest first. The prototype layers (one per role: render,
+# proxy, collision) belong to the geom step, the assembly layer points at them
+STEP_ORDER = (GEOM_STEP, "look", "rig", "physics")
 
 
 class UsdExporter:
@@ -72,8 +79,8 @@ class UsdExporter:
         world_main_dir = os.path.dirname(world_main_path)
 
         stage = Usd.Stage.CreateNew(world_main_path)
-        self._set_fps(stage)
-        self._set_metadata(stage)
+        set_stage_fps(stage)
+        set_user_metadata(stage)
         set_stage_metrics(stage, self.meter_per_unit, self.up_axis)
 
         root_prim = UsdGeom.Xform.Define(stage, WORLD_ROOT_PATH).GetPrim()
@@ -152,7 +159,7 @@ class UsdExporter:
         lights_path = self.templates.get_new_file_path(self.world_sublayer_template, lights_fields)
         os.makedirs(os.path.dirname(lights_path), exist_ok=True)
         lights_layer = lights_stage.GetRootLayer()
-        self._set_metadata(lights_stage)
+        set_user_metadata(lights_stage)
         # the stage is in memory, so it's written with Export instead of Save
         lights_layer.Export(lights_path)
         logger.info(f"Exported {len(self.light_items)} lights to {lights_path}")
@@ -201,6 +208,10 @@ class UsdExporter:
 
 
     def export_assets(self, asset_item):
+        """
+        writes the asset's step layers, then its payload layer and interface file. Returns the interface
+        path, the file the world references
+        """
         asset_name = asset_item.name
         fields = {
             "ext": self.extension,
@@ -208,141 +219,90 @@ class UsdExporter:
             "project_name": self.project_name,
             "name": asset_name
         }
-        asset_main_file_template = self.templates.get_template_by_name("asset_main_file")
         sublayer_file_template = self.templates.get_template_by_name("asset_sublayer_file")
-        mesh_variants_template = self.templates.get_template_by_name("asset_mesh_variants_output")
-        textures_template = self.templates.get_template_by_name("asset_textures_output")
-
-        main_file_path = self.templates.resolve_template(asset_main_file_template, fields)
-        fields["step"] = "geom"
-        geom_file_path = self.templates.get_new_file_path(sublayer_file_template, fields)
-        fields["step"] = "look"
-        look_file_path = self.templates.get_new_file_path(sublayer_file_template, fields)
-        fields["step"] = "rig"
-        rig_file_path = self.templates.get_new_file_path(sublayer_file_template, fields)
-        fields["step"] = "physics"
-        physics_file_path = self.templates.get_new_file_path(sublayer_file_template, fields)
-        mesh_variants_output = self.templates.get_new_file_path(mesh_variants_template, fields)
-        textures_output = self.templates.get_new_file_path(textures_template, fields)
-        layer_paths_dict = {
-            "geom": None,
-            "look": None,
-            "rig": None,
-            "physics": None,
+        interface_path = self.templates.resolve_template(self.templates.get_template_by_name("asset_main_file"), fields)
+        payload_path = self.templates.resolve_template(self.templates.get_template_by_name("asset_payload_file"), fields)
+        textures_output = self.templates.resolve_template(self.templates.get_template_by_name("asset_textures_output"), fields)
+        # the next version of every layer, the geom step's prototype layers are named after their role
+        new_paths = {
+            step: self.templates.get_new_file_path(sublayer_file_template, dict(fields, step=step))
+            for step in STEP_ORDER + ROLES
         }
+        layer_paths = dict.fromkeys(STEP_ORDER)
+        # stages written by this export, kept open until the interface is written
+        written_stages = []
 
         physics_exporter = None
         if self.export_physics and not self.export_geom:
             logger.warning("Physics export needs geometry export: rigid bodies are read from the exported meshes")
         elif self.export_physics and asset_item.has_physics:
             physics_exporter = PhysicsLayerExporter(
-                asset_name, physics_file_path, self.meter_per_unit, self.mesh_scale, self.up_axis
+                asset_name, new_paths["physics"], self.meter_per_unit, self.mesh_scale, self.up_axis
             )
 
         if self.export_geom and asset_item.has_geometry:
-            variant_base_fields = {
-                "ext": fields["ext"],
-                "projects_root": fields["projects_root"],
-                "project_name": fields["project_name"],
-                "name": fields["name"],
-            }
-            mesh_exporter = MeshLayerExporter(
-                variant_base_fields, mesh_variants_output, self.meter_per_unit, self.mesh_scale, physics_exporter, self.up_axis
+            geometry_exporter = GeometryExporter(
+                {step: new_paths[step] for step in (GEOM_STEP,) + ROLES},
+                self.meter_per_unit, self.mesh_scale, self.up_axis, physics_exporter
             )
-            if self._write_layer(geom_file_path, mesh_exporter, asset_item):
-                layer_paths_dict["geom"] = geom_file_path
+            layer_paths[GEOM_STEP] = geometry_exporter.export(asset_item)
+            written_stages.extend(geometry_exporter.stages)
 
         if physics_exporter:
-            # joints need every rigid body, which the mesh export above has collected
-            layer_paths_dict["physics"] = physics_exporter.save()
+            # joints need every rigid body, which the geometry export above has collected
+            layer_paths["physics"] = physics_exporter.save()
 
         if self.export_mat and asset_item.has_materials:
             materials_exporter = MaterialsLayerExporter(textures_output, self.meter_per_unit, self.up_axis)
-            if self._write_layer(look_file_path, materials_exporter, asset_item):
-                layer_paths_dict["look"] = look_file_path
+            layer_paths["look"] = self._write_layer(new_paths["look"], materials_exporter, asset_item, written_stages)
 
         if self.export_armature and asset_item.has_armature:
             armature_exporter = ArmatureLayerExporter(self.meter_per_unit, self.mesh_scale, self.up_axis)
-            if self._write_layer(rig_file_path, armature_exporter, asset_item):
-                layer_paths_dict["rig"] = rig_file_path
+            layer_paths["rig"] = self._write_layer(new_paths["rig"], armature_exporter, asset_item, written_stages)
 
-        # steps selected but with nothing written for this asset: the main file
+        # steps selected but with nothing written for this asset: the payload layer
         # gets no sublayer for them, not even an older version from disk
         selected_steps = {
-            "geom": self.export_geom,
+            GEOM_STEP: self.export_geom,
             "look": self.export_mat,
             "rig": self.export_armature,
             "physics": self.export_physics and self.export_geom,
         }
-        empty_steps = {step for step, selected in selected_steps.items() if selected and not layer_paths_dict[step]}
+        empty_steps = {step for step, selected in selected_steps.items() if selected and not layer_paths[step]}
 
-        # creating main stage
-        os.makedirs(os.path.dirname(main_file_path), exist_ok=True)
-        if os.path.exists(main_file_path):
-            main_stage = Usd.Stage.Open(main_file_path)
-        else:
-            main_stage = Usd.Stage.CreateNew(main_file_path)
-
-        # stage settings
-        self._set_fps(main_stage)
-        self._set_metadata(main_stage)
-        set_stage_metrics(main_stage, self.meter_per_unit, self.up_axis)
-
-        # add main prim
-        main_prim = main_stage.OverridePrim(f"/{sanitize_name(asset_name)}")
-        main_prim.SetKind(Kind.Tokens.component)
-        main_stage.SetDefaultPrim(main_prim)
-
-        # setting sublayers, strongest first
-        root_layer = main_stage.GetRootLayer()
-        step_order = ("geom", "look", "rig", "physics")
-        main_dir = os.path.dirname(main_file_path)
-
-        final_sublayers = []
-        for step in step_order:
+        payload_dir = os.path.dirname(payload_path)
+        sublayers = []
+        for step in STEP_ORDER:
             if step in empty_steps:
                 continue
-            layer_path = layer_paths_dict[step]
+            layer_path = layer_paths[step]
             if not layer_path:
                 # step not exported this run: point at its newest version on disk,
-                # so the main file never keeps a stale or other-resolver entry
+                # so the payload layer never keeps a stale or other-resolver entry
                 layer_path = self.templates.get_latest_file_path(sublayer_file_template, dict(fields, step=step))
-            if not layer_path:
-                continue
-            final_sublayers.append(self._sublayer_asset_path(self.templates, sublayer_file_template, layer_path, main_dir))
+            if layer_path:
+                sublayers.append(self._sublayer_asset_path(self.templates, sublayer_file_template, layer_path, payload_dir))
 
-        root_layer.subLayerPaths = final_sublayers
-        root_layer.Save()
+        AssetInterfaceExporter(self.meter_per_unit, self.up_axis).export(interface_path, payload_path, asset_item, sublayers)
+        logger.info(f"Exported asset {asset_name} to {interface_path}")
+        return interface_path
 
-        return main_file_path
-
-    def _sublayer_asset_path(self, templates, sublayer_file_template, layer_path, main_dir):
+    def _sublayer_asset_path(self, templates, sublayer_file_template, layer_path, from_dir):
         if self.sublayer_resolver == SUBLAYER_RESOLVER_MONKE:
             # ":latest" lets the resolver pick the newest version at load time
             return templates.convert_path_to_monkedDisc(sublayer_file_template, layer_path)
-        # plain path relative to the main file: loads in any app without the resolver plugin,
-        # and the main file is rewritten on every export so it carries the newest versions
-        rel_path = os.path.relpath(layer_path, main_dir)
-        return rel_path if rel_path.startswith(".") else f"./{rel_path}"
+        # plain path relative to the layer that lists it: loads in any app without the resolver plugin,
+        # and that layer is rewritten on every export so it carries the newest versions
+        return relative_asset_path(layer_path, from_dir)
 
-    def _write_layer(self, file_path, layer_exporter, asset_item):
-        """returns True when the exporter wrote a layer"""
-        logger.debug(f"Write layer: {file_path} for asset: {asset_item.name }")
+    @staticmethod
+    def _write_layer(file_path, layer_exporter, asset_item, written_stages):
+        """returns the path when the exporter wrote a layer, otherwise None"""
+        logger.debug(f"Write layer: {file_path} for asset: {asset_item.name}")
         stage = layer_exporter.export(file_path, asset_item)
         if not stage:
-            return False
-        self._set_fps(stage)
+            return None
+        set_stage_fps(stage)
         stage.GetRootLayer().Save()
-        return True
-
-    @staticmethod
-    def _set_fps(stage):
-        stage.SetFramesPerSecond(FPS)
-        stage.SetTimeCodesPerSecond(FPS)
-
-    @staticmethod
-    def _set_metadata(stage):
-        root_layer = stage.GetRootLayer()
-        layer_data = root_layer.customLayerData
-        layer_data["userName"] = os.environ.get("MONKENAME", "unknown")
-        root_layer.customLayerData = layer_data
+        written_stages.append(stage)
+        return file_path

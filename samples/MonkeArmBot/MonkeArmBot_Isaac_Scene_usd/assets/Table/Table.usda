@@ -6,18 +6,18 @@
     defaultPrim = "Table"
     framesPerSecond = 30
     metersPerUnit = 1
-    subLayers = [
-        @./layers/Table_geom_v001.usda@,
-        @./layers/Table_look_v001.usda@,
-        @./layers/Table_physics_v001.usda@
-    ]
     timeCodesPerSecond = 30
     upAxis = "Z"
 )
 
-over "Table" (
+def Xform "Table" (
+    assetInfo = {
+        string name = "Table"
+    }
     kind = "component"
+    prepend payload = @./layers/Table_payload.usda@
 )
 {
+    float3[] extentsHint = [(-0.27314034, -0.5710634, 4.7683716e-7), (0.27314034, 0.52458036, 0.880357), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (-0.27314034, -0.5710634, 4.7683716e-7), (0.27314034, 0.52458036, 0.880357)]
 }
 

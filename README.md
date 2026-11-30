@@ -4,9 +4,12 @@ A Blender → OpenUSD publishing pipeline for simulation-ready assets. It export
 Blender scenes as layered, versioned USD assets (geometry, materials,
 armature/skinning, physics, LOD/material variants) plus a world layout and
 lights, so the same scene loads correctly in Isaac Sim, Omniverse and usdview.
-Robots come out as articulations with joints, limits and motor drives, ready
-to simulate. An optional custom OpenUSD asset resolver (`monkeDisc://`) lets
-apps load the latest published version of each layer without hardcoded paths.
+Each asset is a payload with instanced render, proxy and collision geometry,
+so a scene can load its proxies, colliders and physics while the heavy render
+meshes stay unloaded. Robots come out as articulations with joints, limits and
+motor drives, ready to simulate. An optional custom OpenUSD asset resolver
+(`monkeDisc://`) lets apps load the latest published version of each layer
+without hardcoded paths.
 
 ## Components
 
@@ -15,12 +18,18 @@ apps load the latest published version of each layer without hardcoded paths.
     asset/variant/LOD tree from naming conventions.
   - `collectors/collector_world.py` — reads Geometry Nodes instancers and the
     asset placements they generate, for the world layout.
-  - `layers_exporters/` — writes the USD layers: `mesh.py` (points, UVs,
-    subdivision scheme, skinning, purposes), `materials.py` and
-    `material_binding.py` (UsdPreviewSurface), `armature.py` (UsdSkel),
-    `physics.py` (rigid bodies, colliders, joints, articulations, motor drives)
-    and `lights.py` (UsdLux). `usd_exporter.py` orchestrates them into a main
-    asset file with sublayers, and writes the world file.
+  - `layers_exporters/` — writes the USD layers:
+    - geometry: `geometry_plan.py` sorts the meshes into render, proxy and
+      collision roles, `prototypes.py` writes one prototype layer per role
+      (meshes from `mesh.py`, material stubs from `material_binding.py`), and
+      `assembly.py` writes the asset's hierarchy that instances them.
+      `geometry.py` runs the three.
+    - `materials.py` (UsdPreviewSurface) with `proxy_materials.py` (plain
+      proxy versions), `armature.py` (UsdSkel), `physics.py` (rigid bodies,
+      colliders, joints, articulations, motor drives) with
+      `physics_materials.py`, and `lights.py` (UsdLux).
+    - `asset_interface.py` writes each asset's interface file and payload
+      layer, and `usd_exporter.py` runs all of them and writes the world file.
   - `ui/exporter_ui.py` — the PySide6 export dialog.
 - **`proxy_generator/`** — generates decimated proxy meshes before export, for
   `visuals*` collections or a `lod_VAR_render` collection (see below).
@@ -55,17 +64,18 @@ apps load the latest published version of each layer without hardcoded paths.
 ## ⚠️ The asset resolver is optional — and must match your OpenUSD build
 
 The export dialog's **Sublayers AssetResolver** option decides how an asset's
-main file points at its sublayers (`geom`/`look`/`rig`/`physics`):
+payload layer points at its step layers (`geom`/`look`/`rig`/`physics`):
 
-- **Default** — plain paths relative to the main file, pointing at the newest
-  version of each step. Loads in any app with no plugin. Use this for Isaac
-  Sim, Unreal and Unity.
+- **Default** — plain paths relative to the payload layer, pointing at the
+  newest version of each step. Loads in any app with no plugin. Use this for
+  Isaac Sim, Unreal and Unity.
 - **MonkeResolver** — `monkeDisc://…:latest` paths, resolved at load time by
   the plugin. Needs the plugin built and loaded in every app that opens the
   files, and `PROJECTSROOT`/`PROJECTNAME` set.
 
-Everything else the exporter writes (variant and LOD layers, material
-bindings, textures, world references) always uses plain relative paths.
+Everything else the exporter writes (the interface's payload, the geom
+layer's prototype layers, textures, world references) always uses plain
+relative paths.
 
 If you use the resolver: the compiled plugin
 (`usd_asset_resolver/build/libmonke_resolver.so`) links directly against USD's
@@ -133,10 +143,16 @@ host process, not just fail to resolve paths.
 **Assets**
 
 - Each asset is a child collection of `/Scene Collection/assets`.
+- Custom properties on the asset collection (numbers, text, booleans) are
+  written to the asset's interface file as `userProperties:<name>`, so apps
+  can read them without loading the asset, e.g. a SKU or a unit cost.
 - `<set>_VAR_<variant>` collections define variant sets, nested to any depth.
-  Materials named `<base>_VAR_<variant>` define material variants.
-- `lod` is a reserved set: `lod_VAR_render` and `lod_VAR_proxy` map to USD
-  `render`/`proxy` purposes, not to variants.
+  Materials named `<base>_VAR_<variant>` define material variants: assign one
+  variant to the faces that should switch, and add the other variants as extra
+  material slots without faces. The exporter only finds materials that sit in
+  a slot.
+- `lod` is a reserved set: `lod_VAR_render` and `lod_VAR_proxy` hold render
+  and proxy meshes (see Proxy LOD below), they aren't variants.
 - Armatures go in a child collection literally named `armature`.
 - A mesh with a Subdivision Surface modifier is exported as its base mesh
   with the matching `subdivisionScheme`. Realtime renderers such as Isaac
@@ -166,19 +182,34 @@ host process, not just fail to resolve paths.
 
 **Proxy LOD** (*Generate proxy LOD* in the dialog)
 
-- With a `lod_VAR_render` collection, its meshes are decimated into a
-  `proxy` LOD layer.
+- With a `lod_VAR_render` collection, its meshes are decimated into
+  `lod_VAR_proxy`.
 - Without one, every mesh in a `visuals*` collection gets a decimated
-  `<name>_proxy` sibling with `purpose = proxy`, linked from the render mesh
-  through `proxyPrim`. The proxy sits under the same link as the render mesh,
-  so it also follows the simulation. Use this mode for robots.
+  `<name>_proxy` copy. Use this mode for robots.
+- Either way, a collection's render meshes become its `RenderGeo` prim
+  (`purpose = render`) and its proxies its `ProxyGeo` prim (`purpose =
+  proxy`), linked through `proxyPrim`. Both sit under the same link, so the
+  proxy also follows the simulation. A collection without proxies keeps the
+  default purpose, so it draws in every view.
+- Proxies get a plain material: a constant colour, roughness and metallic, no
+  textures. A Principled BSDF input with a constant value is used as is; one
+  driven by a texture falls back to the material's **Viewport Display**
+  colour, roughness and metallic, so set those for textured materials.
 - Collision meshes never get proxies.
 
 **Physics** (Blender rigid bodies and rigid body constraints)
 
 - A robot link is a collection, e.g. `base_link/{visuals, collisions}`. The
   rigid body mesh inside a `collisions*` collection becomes the link's
-  collider, and the rigid body goes on the link, so its visuals move with it.
+  collider (`CollisionGeo`, `purpose = guide`), and the rigid body goes on the
+  link, so its visuals move with it.
+- Any other rigid body mesh (a prop, a table) is both drawn and collided with:
+  it gets a prim of its own holding the rigid body, its `RenderGeo` and a
+  `CollisionGeo` copy.
+- A material on a collision mesh can carry physics settings (friction,
+  restitution, PhysX combine modes, compliant contacts) as custom properties,
+  see [docs/physics_materials.md](docs/physics_materials.md). It's bound with
+  `material:binding:physics`.
 - FIXED, HINGE and SLIDER constraints become `FixedJoint`, `RevoluteJoint` and
   `PrismaticJoint`. Assets with joints get an `ArticulationRootAPI`; joints are
   ordered parent → child and loops are excluded from the articulation.
@@ -271,21 +302,48 @@ into a single triangulated `<name>__COLLISION` mesh, shown as wireframe:
    default of 10 suits Isaac Sim and Omniverse RTX, which need far more light
    than Blender for the same image; 0 writes the same values as Blender's own
    USD exporter.
-3. Export — this writes a main file plus versioned sublayers per asset, and
-   the world file, following `templates/templates.json`:
+3. Export — this writes an interface file, a payload layer and versioned
+   layers per asset, and the world file, following `templates/templates.json`:
 
    ```
    <PROJECTSROOT>/<PROJECTNAME>/
    ├── <PROJECTNAME>.usda                  world: layout, lights, PhysicsScene
    ├── layers/<PROJECTNAME>_lights_v001.usda
    └── assets/<asset>/
-       ├── <asset>.usda                    main file, sublayers the newest versions
-       ├── layers/<asset>_{geom,look,rig,physics}_v001.usda
-       ├── layers/mesh_variants/…          variant and LOD layers
+       ├── <asset>.usda                    interface: kind, metadata, payload
+       ├── layers/<asset>_payload.usda     sublayers the newest geom/look/rig/physics
+       ├── layers/<asset>_geom_v001.usda   assembly: hierarchy, variants, instances
+       ├── layers/<asset>_{render,proxy,collision}_v001.usda   prototypes
+       ├── layers/<asset>_{look,rig,physics}_v001.usda
        └── textures/
    ```
 
 4. Open the world file in Isaac Sim and press Play.
+
+**Asset structure**
+
+The world references each asset's interface file, a `component` prim whose
+payload brings in the rest. Inside, every collection is an Xform, and a
+collection's meshes are instanced from prototypes by role:
+
+```
+/MonkeArmBot                      kind = component, payload → payload layer
+    Geom/base_link                rigid body (physics layer)
+        visuals/RenderGeo         instanceable, payload → render prototype, purpose render
+        visuals/ProxyGeo          instanceable, proxy prototype, purpose proxy
+        collisions/CollisionGeo   instanceable, collision prototype, purpose guide
+    Joints/ Looks/ ProxyLooks/ PhysicsMaterials/
+```
+
+Every placement of an asset shares the prototypes' meshes. Because the render
+geometry has a payload of its own, a scene can load everything except the
+render meshes: in Python, open the stage with `Usd.Stage.LoadNone` and load
+each asset with `stage.Load(path, Usd.LoadWithoutDescendants)`. Proxies,
+colliders and physics are then loaded, the render meshes aren't.
+[docs/asset_structure.md](docs/asset_structure.md) explains each layer and
+why the files are built this way. Export as `.usdc` for big scenes: a
+`.usda` file is read completely when it opens, a `.usdc` file only as its
+data is needed.
 
 ## Running tests
 

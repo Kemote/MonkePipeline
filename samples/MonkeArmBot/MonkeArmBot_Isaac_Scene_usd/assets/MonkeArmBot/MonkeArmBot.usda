@@ -6,18 +6,18 @@
     defaultPrim = "MonkeArmBot"
     framesPerSecond = 30
     metersPerUnit = 1
-    subLayers = [
-        @./layers/MonkeArmBot_geom_v001.usda@,
-        @./layers/MonkeArmBot_look_v001.usda@,
-        @./layers/MonkeArmBot_physics_v001.usda@
-    ]
     timeCodesPerSecond = 30
     upAxis = "Z"
 )
 
-over "MonkeArmBot" (
+def Xform "MonkeArmBot" (
+    assetInfo = {
+        string name = "MonkeArmBot"
+    }
     kind = "component"
+    prepend payload = @./layers/MonkeArmBot_payload.usda@
 )
 {
+    float3[] extentsHint = [(3.4028235e38, 3.4028235e38, 3.4028235e38), (-3.4028235e38, -3.4028235e38, -3.4028235e38), (-0.08511225, -0.10401735, -1.5258777e-8), (0.079145156, 0.37934488, 0.31608945), (-0.085136585, -0.104014024, -9.502754e-9), (0.079224624, 0.3793449, 0.31624937), (-0.08511225, -0.10401735, 0), (0.079145156, 0.3793227, 0.31608742)]
 }
 
