@@ -227,6 +227,8 @@ class WorldCollector(SceneCollector):
             point_empty = self.find_point_empty(asset_matrix, point_empties)
             point_name = Tf.MakeValidIdentifier(point_empty.name) if point_empty else None
             mac_address = point_empty.get("mac") if point_empty else None
+            if mac_address == "00:00:00:00:00:00":
+                mac_address = None
             logger.debug(f"{point_name}: mac {mac_address}")
             # asset_matrix includes the collection instance_offset so it lines up with the
             # point empty, but the asset file authors its meshes at their plain matrix_world
