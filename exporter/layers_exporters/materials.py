@@ -170,40 +170,43 @@ class MaterialsLayerExporter:
     def _connect_texture(self, stage, material_path, shader, usd_input, tex_node, value_type, output_channel, scale_bias=False):
         image = tex_node.image
         texture_asset_path = self._copy_texture(image)
+        if texture_asset_path:
+            texture_shader = UsdShade.Shader.Define(stage, f"{material_path}/{sanitize_name(image.name)}_Texture")
+            texture_shader.CreateIdAttr("UsdUVTexture")
+            texture_shader.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(texture_asset_path)
 
-        texture_shader = UsdShade.Shader.Define(stage, f"{material_path}/{sanitize_name(image.name)}_Texture")
-        texture_shader.CreateIdAttr("UsdUVTexture")
-        texture_shader.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(texture_asset_path)
+            uv_reader = self._get_uv_reader(stage, material_path)
+            texture_shader.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(uv_reader.ConnectableAPI(), "result")
 
-        uv_reader = self._get_uv_reader(stage, material_path)
-        texture_shader.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(uv_reader.ConnectableAPI(), "result")
+            wrap = WRAP_MODES.get(tex_node.extension, "repeat")
+            texture_shader.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set(wrap)
+            texture_shader.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set(wrap)
 
-        wrap = WRAP_MODES.get(tex_node.extension, "repeat")
-        texture_shader.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set(wrap)
-        texture_shader.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set(wrap)
+            # same decoding as Blender: sRGB images are decoded, everything else (Non-Color, linear) is read as is
+            source_color_space = "sRGB" if image.colorspace_settings.name == "sRGB" else "raw"
+            texture_shader.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set(source_color_space)
 
-        # same decoding as Blender: sRGB images are decoded, everything else (Non-Color, linear) is read as is
-        source_color_space = "sRGB" if image.colorspace_settings.name == "sRGB" else "raw"
-        texture_shader.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set(source_color_space)
+            if scale_bias:
+                texture_shader.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(2, 2, 2, 1))
+                texture_shader.CreateInput("bias", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(-1, -1, -1, 0))
 
-        if scale_bias:
-            texture_shader.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(2, 2, 2, 1))
-            texture_shader.CreateInput("bias", Sdf.ValueTypeNames.Float4).Set(Gf.Vec4f(-1, -1, -1, 0))
+            if output_channel == "rgb":
+                texture_output = texture_shader.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+            else:
+                texture_output = texture_shader.CreateOutput(output_channel, Sdf.ValueTypeNames.Float)
 
-        if output_channel == "rgb":
-            texture_output = texture_shader.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
-        else:
-            texture_output = texture_shader.CreateOutput(output_channel, Sdf.ValueTypeNames.Float)
-
-        shader.CreateInput(usd_input, value_type).ConnectToSource(texture_output)
+            shader.CreateInput(usd_input, value_type).ConnectToSource(texture_output)
 
     def _copy_texture(self, image):
         source_path = bpy.path.abspath(image.filepath)
         basename = os.path.basename(source_path)
         # created here so the folder only exists when it holds a texture
-        os.makedirs(self.textures_dir, exist_ok=True)
-        shutil.copy2(source_path, os.path.join(self.textures_dir, basename))
-        return os.path.join("../textures", basename)
+        if os.path.exists(source_path):
+            os.makedirs(self.textures_dir, exist_ok=True)
+            shutil.copy2(source_path, os.path.join(self.textures_dir, basename))
+            return os.path.join("../textures", basename)
+        logger.warning(f"Texture file not found: {source_path}, skipping texture export")
+        return None
 
     @staticmethod
     def _get_uv_reader(stage, material_path):

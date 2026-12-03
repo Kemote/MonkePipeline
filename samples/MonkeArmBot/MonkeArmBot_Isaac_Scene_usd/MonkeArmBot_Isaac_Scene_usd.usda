@@ -51,6 +51,11 @@ def Xform "World" (
             float3 xformOp:scale = (1, 1, 1)
             double3 xformOp:translate = (0.11493939161300659, -0.46782100200653076, 0.880357027053833)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+            over "Joints"
+            {
+                uniform string monke:macAddress = "28-05-A5-C4-EF-34"
+            }
         }
 
         def Xform "monkeArm_002" (
@@ -62,6 +67,11 @@ def Xform "World" (
             float3 xformOp:scale = (1, 1, 1)
             double3 xformOp:translate = (0.033007025718688965, 0.36482131481170654, 0.880357027053833)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+            over "Joints"
+            {
+                uniform string monke:macAddress = "02-00-00-00-00-02"
+            }
         }
 
         def Xform "monkeArm_003" (
@@ -73,6 +83,11 @@ def Xform "World" (
             float3 xformOp:scale = (0.99999994, 0.99999994, 1)
             double3 xformOp:translate = (-0.16284918785095215, 0.09941580891609192, 0.8803569078445435)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+
+            over "Joints"
+            {
+                uniform string monke:macAddress = "02-00-00-00-00-01"
+            }
         }
     }
 

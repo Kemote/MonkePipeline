@@ -10,16 +10,22 @@ def "MonkeArmBot" (
 {
     custom bool physxArticulation:enabledSelfCollisions = 0
 
-    def Scope "Joints"
+    def Scope "Joints" (
+        prepend apiSchemas = ["monkeMacAddressAPI"]
+    )
     {
+        uniform string monke:macAddress = "00:00:00:00:00:00"
+
         def PhysicsRevoluteJoint "st3020_1" (
-            prepend apiSchemas = ["PhysicsDriveAPI:angular", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:angular", "PhysxJointAPI"]
         )
         {
             float drive:angular:physics:damping = 0.04
             float drive:angular:physics:maxForce = 2.45166
             float drive:angular:physics:stiffness = 0.7
             uniform token drive:angular:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Joint1"
             uniform token physics:axis = "Z"
             rel physics:body0 = </MonkeArmBot/Geom/base_link>
             rel physics:body1 = </MonkeArmBot/Geom/link_1>
@@ -37,13 +43,15 @@ def "MonkeArmBot" (
         }
 
         def PhysicsRevoluteJoint "st3020_2" (
-            prepend apiSchemas = ["PhysicsDriveAPI:angular", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:angular", "PhysxJointAPI"]
         )
         {
             float drive:angular:physics:damping = 0.04
             float drive:angular:physics:maxForce = 2.45166
             float drive:angular:physics:stiffness = 0.7
             uniform token drive:angular:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Joint2"
             uniform token physics:axis = "Z"
             rel physics:body0 = </MonkeArmBot/Geom/link_1>
             rel physics:body1 = </MonkeArmBot/Geom/link_2>
@@ -61,13 +69,15 @@ def "MonkeArmBot" (
         }
 
         def PhysicsRevoluteJoint "st3020_3" (
-            prepend apiSchemas = ["PhysicsDriveAPI:angular", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:angular", "PhysxJointAPI"]
         )
         {
             float drive:angular:physics:damping = 0.04
             float drive:angular:physics:maxForce = 2.45166
             float drive:angular:physics:stiffness = 0.7
             uniform token drive:angular:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Joint3"
             uniform token physics:axis = "Z"
             rel physics:body0 = </MonkeArmBot/Geom/link_2>
             rel physics:body1 = </MonkeArmBot/Geom/link_3>
@@ -85,13 +95,15 @@ def "MonkeArmBot" (
         }
 
         def PhysicsRevoluteJoint "st3020_4" (
-            prepend apiSchemas = ["PhysicsDriveAPI:angular", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:angular", "PhysxJointAPI"]
         )
         {
             float drive:angular:physics:damping = 0.04
             float drive:angular:physics:maxForce = 2.45166
             float drive:angular:physics:stiffness = 0.7
             uniform token drive:angular:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Joint4"
             uniform token physics:axis = "Z"
             rel physics:body0 = </MonkeArmBot/Geom/link_3>
             rel physics:body1 = </MonkeArmBot/Geom/link_4>
@@ -109,13 +121,15 @@ def "MonkeArmBot" (
         }
 
         def PhysicsRevoluteJoint "st3020_5" (
-            prepend apiSchemas = ["PhysicsDriveAPI:angular", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:angular", "PhysxJointAPI"]
         )
         {
             float drive:angular:physics:damping = 0.04
             float drive:angular:physics:maxForce = 2.45166
             float drive:angular:physics:stiffness = 0.7
             uniform token drive:angular:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Joint5"
             uniform token physics:axis = "Z"
             rel physics:body0 = </MonkeArmBot/Geom/link_4>
             rel physics:body1 = </MonkeArmBot/Geom/tool_0>
@@ -133,13 +147,15 @@ def "MonkeArmBot" (
         }
 
         def PhysicsRevoluteJoint "st3020_6" (
-            prepend apiSchemas = ["PhysicsDriveAPI:angular", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:angular", "PhysxJointAPI"]
         )
         {
             float drive:angular:physics:damping = 0.04
             float drive:angular:physics:maxForce = 2.45166
             float drive:angular:physics:stiffness = 0.7
             uniform token drive:angular:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Joint6"
             uniform token physics:axis = "Z"
             rel physics:body0 = </MonkeArmBot/Geom/tool_0>
             rel physics:body1 = </MonkeArmBot/Geom/tool_0_rotator>
@@ -157,13 +173,15 @@ def "MonkeArmBot" (
         }
 
         def PhysicsPrismaticJoint "st3020_grip_l" (
-            prepend apiSchemas = ["PhysicsDriveAPI:linear", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:linear", "PhysxJointAPI"]
         )
         {
             float drive:linear:physics:damping = 6484.3574
             float drive:linear:physics:maxForce = 130.40746
             float drive:linear:physics:stiffness = 113476.25
             uniform token drive:linear:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Jointl"
             uniform token physics:axis = "X"
             rel physics:body0 = </MonkeArmBot/Geom/tool_0>
             rel physics:body1 = </MonkeArmBot/Geom/tool_0_grip_l>
@@ -181,13 +199,15 @@ def "MonkeArmBot" (
         }
 
         def PhysicsPrismaticJoint "st3020_grip_r" (
-            prepend apiSchemas = ["PhysicsDriveAPI:linear", "PhysxJointAPI"]
+            prepend apiSchemas = ["monkeSignalAPI", "PhysicsDriveAPI:linear", "PhysxJointAPI"]
         )
         {
             float drive:linear:physics:damping = 6484.3574
             float drive:linear:physics:maxForce = 130.40746
             float drive:linear:physics:stiffness = 113476.25
             uniform token drive:linear:physics:type = "force"
+            prepend rel monke:device = </MonkeArmBot/Joints>
+            uniform string monke:signalName = "Jointr"
             uniform token physics:axis = "X"
             rel physics:body0 = </MonkeArmBot/Geom/tool_0>
             rel physics:body1 = </MonkeArmBot/Geom/tool_0_grip_r>

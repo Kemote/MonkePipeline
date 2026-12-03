@@ -22,11 +22,12 @@ class InstancerItem:
                It maps the asset as authored in its own file (meshes at their source
                matrix_world) onto this placement, so it can go straight onto the referencing prim.
     """
-    def __init__(self, asset_name: str, instancer_name: str, point_name: str | None, transform):
+    def __init__(self, asset_name: str, instancer_name: str, point_name: str | None, transform, mac_address=None):
         self.asset_name = asset_name
         self.instancer_name = instancer_name
         self.point_name = point_name
         self.transform = transform
+        self.mac_address = mac_address
 
     def __repr__(self):
         rot, loc, scale = self.decompose_transform()
@@ -116,14 +117,14 @@ class WorldCollector(SceneCollector):
             if self.has_geonodes_modifier(obj) and (not only_empty_geo or self.is_empty_geometry(obj))
         }
 
-    def get_point_empties(self, target_containers: set) -> list[tuple[str, Matrix]]:
+    def get_point_empties(self, target_containers: set) -> list[tuple[bpy.types.Object, Matrix]]:
         """
         empties outside the assets tree that may define instance points. Empties inside
         assets (e.g. the robot's joint empties) are instanced along with the asset and
         would match their own instances, so they are left out, as are the instancers.
         """
         return [
-            (obj.name, obj.matrix_world.copy())
+            (obj, obj.matrix_world.copy())
             for obj in self.context.scene.objects
             if obj.type == 'EMPTY'
             and obj.name not in target_containers
@@ -151,14 +152,15 @@ class WorldCollector(SceneCollector):
             for va, vb in zip(row_a, row_b)
         )
 
-    def find_point_name(self, asset_matrix: Matrix, point_empties: list[tuple[str, Matrix]]) -> str | None:
+    def find_point_empty(self, asset_matrix: Matrix,
+                         point_empties: list[tuple[bpy.types.Object, Matrix]]) -> bpy.types.Object | None:
         """
         GN's Instances to Points drops object identity, so the empty behind an instance
         point can only be recovered by matching its world matrix
         """
-        for name, matrix in point_empties:
+        for empty, matrix in point_empties:
             if self.matrices_match(asset_matrix, matrix):
-                return Tf.MakeValidIdentifier(name)
+                return empty
         return None
 
     @staticmethod
@@ -220,13 +222,18 @@ class WorldCollector(SceneCollector):
                 continue
             seen_placements.add(key)
 
-            point_name = self.find_point_name(asset_matrix, point_empties)
+            # source_obj is a mesh inside the instanced asset, so per-placement custom
+            # properties have to come from the point empty the instance was matched to
+            point_empty = self.find_point_empty(asset_matrix, point_empties)
+            point_name = Tf.MakeValidIdentifier(point_empty.name) if point_empty else None
+            mac_address = point_empty.get("mac") if point_empty else None
+            logger.debug(f"{point_name}: mac {mac_address}")
             # asset_matrix includes the collection instance_offset so it lines up with the
             # point empty, but the asset file authors its meshes at their plain matrix_world
             # with no offset, so the reference needs the transform without it
             placement_matrix = inst.matrix_world @ source_obj.matrix_world.inverted_safe()
             self.instances_dict.setdefault(instancer_paths[0], []).append(
-                InstancerItem(asset_name, instancer.name, point_name, placement_matrix.decompose())
+                InstancerItem(asset_name, instancer.name, point_name, placement_matrix.decompose(), mac_address)
             )
 
         return self.instances_dict

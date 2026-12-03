@@ -76,13 +76,14 @@ class ConstraintsConstructor:
         "SLIDER": UsdPhysics.PrismaticJoint,
     }
 
-    def __init__(self, stage : Usd.Stage, constraint_obj, mesh_scale, meter_per_unit):
+    def __init__(self, stage : Usd.Stage, constraint_obj, mesh_scale, meter_per_unit, joints_prim_path ):
         self.stage = stage
         self.constraint_obj = constraint_obj
         self.rb_constraint = constraint_obj.rigid_body_constraint
         self.name = constraint_obj.name
         self.mesh_scale = mesh_scale
         self.meter_per_unit = meter_per_unit
+        self.joints_prim_path = joints_prim_path
         self.joint = None
         self.flip = False
 
@@ -100,7 +101,18 @@ class ConstraintsConstructor:
         self.flip = flip
         if flip:
             body0, body1 = body1, body0
-        self.joint = joint_schema.Define(self.stage, joints_path.AppendChild(sanitize_name(self.name)))
+
+        sanitized_name = sanitize_name(self.name)
+        self.joint = joint_schema.Define(self.stage, joints_path.AppendChild(sanitized_name))
+
+        # apply monke signal API to joint prim
+        joint_prim = self.joint.GetPrim()
+        joint_prim.ApplyAPI("monkeSignalAPI")
+        # monke:device is a relationship: it stores paths to prims, set with SetTargets, not Set
+        relationship = joint_prim.GetRelationship("monke:device")
+        relationship.AddTarget(self.joints_prim_path)
+        joint_prim.GetAttribute("monke:signalName").Set(f"Joint{sanitized_name.split('_')[-1]}")
+    
         self.joint.CreateBody0Rel().SetTargets([body0.prim_path])
         self.joint.CreateBody1Rel().SetTargets([body1.prim_path])
         for body, create_pos, create_rot in (
@@ -377,7 +389,15 @@ class PhysicsLayerExporter:
         # kept in memory until save(), so assets without rigid bodies write no file
         self.stage = Usd.Stage.CreateInMemory()
         set_stage_metrics(self.stage, meter_per_unit, up_axis)
-        self.joints_path = UsdGeom.Scope.Define(self.stage, joints_scope_path(asset_name)).GetPath()
+
+        # define asset jopint scope
+        joints_scope = UsdGeom.Scope.Define(self.stage, joints_scope_path(asset_name))
+        scope_prim = joints_scope.GetPrim()
+        scope_prim.ApplyAPI("monkeMacAddressAPI")
+        # set default mac address to 00:00:00:00:00:00, so that if no mac address is set, it will be this default value
+        scope_prim.GetAttribute("monke:macAddress").Set("00:00:00:00:00:00")
+
+        self.joints_path = joints_scope.GetPath()
         self.motors_data = self._get_motors_data()
         # Blender object name -> RigidBody, filled by export()
         self.bodies = {}
@@ -503,7 +523,7 @@ class PhysicsLayerExporter:
 
     def _add_constraints(self, constraints, plan):
         for constraint_obj, body0, body1 in constraints:
-            constructor = ConstraintsConstructor(self.stage, constraint_obj, self.mesh_scale, self.meter_per_unit)
+            constructor = ConstraintsConstructor(self.stage, constraint_obj, self.mesh_scale, self.meter_per_unit, self.joints_path )
             constructor.create_usd_joint(
                 self.joints_path, body0, body1, self.motors_data,
                 flip=constraint_obj.name_full in plan.flipped,

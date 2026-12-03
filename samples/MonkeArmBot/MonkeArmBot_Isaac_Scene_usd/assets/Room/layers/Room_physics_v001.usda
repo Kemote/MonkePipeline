@@ -6,8 +6,11 @@
 
 def "Room"
 {
-    def Scope "Joints"
+    def Scope "Joints" (
+        prepend apiSchemas = ["monkeMacAddressAPI"]
+    )
     {
+        uniform string monke:macAddress = "00:00:00:00:00:00"
     }
 
     over "Geom"

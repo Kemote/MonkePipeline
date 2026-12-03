@@ -11,7 +11,7 @@ def get_pipeline_env(env):
     pipeline_env = {
         "MONKENAME": env["MONKENAME"],
         "LD_LIBRARY_PATH": env["LD_LIBRARY_PATH"],
-        "PXR_PLUGINPATH_NAME": env["PXR_PLUGINPATH_NAME_BLENDER"],
+        "PXR_PLUGINPATH_NAME": f"{env["PXR_PLUGINPATH_NAME"]}:{env["PXR_PLUGINPATH_NAME_BLENDER"]}",
     }
     # project vars are optional: when left empty the exporter falls back
     # to a "<blend name>_usd" folder next to the .blend file

@@ -114,8 +114,15 @@ class UsdExporter:
                     position=Usd.ListPositionFrontOfPrependList
                 )
 
+                # add monke MAC adress API
+                mac_address = instancer_item.mac_address
+                if mac_address:
+                    over_prim = stage.OverridePrim(f"{instance_path}/Joints")
+                    over_prim.GetAttribute("monke:macAddress").Set(mac_address)
+
                 if instancer_item.instancer_name.startswith(INSTANCE_PREFIX):
                     instance_prim.SetInstanceable(True)
+
                 elif instancer_item.instancer_name.startswith(REFERENCE_PREFIX):
                     instance_prim.SetInstanceable(False)
 

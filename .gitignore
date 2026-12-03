@@ -8,10 +8,6 @@ __pycache__/
 *.pyo
 *.pyd
 
-# Blender
-*.blend1
-*.blend2
-
 # OS / editor
 .DS_Store
 Thumbs.db
@@ -43,6 +39,13 @@ pipeline.env
 
 # the sample scene and its export are part of the repo
 !samples/**
+
+# Blender backups (.blend1 to .blend32). After the samples rule, since the last matching rule wins
+*.blend[0-9]*
+
+# monke schema plugin: generated and copied in by OpenUsdPlugins/build.sh (see usd_plugins/README.md)
+usd_plugins/*
+!usd_plugins/README.md
 
 # Claude Code project files
 .claude/
